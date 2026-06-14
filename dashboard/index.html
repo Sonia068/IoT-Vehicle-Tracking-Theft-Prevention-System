@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>IoT Vehicle Tracking Dashboard</title>
+
+<!-- Leaflet.js — open-source map library (no API key needed) -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<style>
+  /* ── Reset & base ─────────────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body   { font-family: 'Segoe UI', Arial, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+  a      { color: #60a5fa; }
+
+  /* ── Top navbar ───────────────────────────────────────────── */
+  header {
+    background: linear-gradient(90deg, #1e3a5f, #1e40af);
+    padding: 12px 24px;
+    display: flex; align-items: center; gap: 12px;
+    border-bottom: 2px solid #2563eb;
+  }
+  header .logo { font-size: 22px; }
+  header h1    { font-size: 18px; font-weight: 700; letter-spacing: 0.5px; }
+  header .badge {
+    margin-left: auto; background: #22c55e; color: #fff;
+    padding: 3px 10px; border-radius: 9999px; font-size: 12px; font-weight: 600;
+  }
+  header .badge.alert { background: #ef4444; }
+
+  /* ── Summary cards ────────────────────────────────────────── */
+  .cards {
+    display: flex; flex-wrap: wrap; gap: 14px;
+    padding: 16px 24px;
+  }
+  .card {
+    flex: 1; min-width: 140px;
+    background: #1e293b; border: 1px solid #334155;
+    border-radius: 10px; padding: 14px 18px;
+    text-align: center;
+  }
+  .card .num  { font-size: 28px; font-weight: 800; }
+  .card .lbl  { font-size: 12px; color: #94a3b8; margin-top: 4px; }
+  .card.green .num { color: #22c55e; }
+  .card.red   .num { color: #ef4444; }
+  .card.yellow .num { color: #f59e0b; }
+  .card.blue  .num { color: #60a5fa; }
+
+  /* ── Main grid ────────────────────────────────────────────── */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 360px;
+    gap: 16px;
+    padding: 0 24px 24px;
+  }
+  @media (max-width: 900px) { .main-grid { grid-template-columns: 1fr; } }
+
+  /* ── Map ──────────────────────────────────────────────────── */
+  #map { height: 440px; border-radius: 12px; border: 1px solid #334155; }
+
+  /* ── Side panel ───────────────────────────────────────────── */
+  .side-panel { display: flex; flex-direction: column; gap: 14px; }
+
+  .panel-box {
+    background: #1e293b; border: 1px solid #334155;
+    border-radius: 10px; padding: 14px;
+  }
+  .panel-box h3 { font-size: 13px; color: #94a3b8; text-transform: uppercase;
+                  letter-spacing: 1px; margin-bottom: 10px; }
+
+  /* Engine control buttons */
+  .btn-row { display: flex; gap: 10px; }
+  .btn {
+    flex: 1; padding: 10px; border: none; border-radius: 8px;
+    font-size: 14px; font-weight: 700; cursor: pointer; transition: opacity .2s;
+  }
+  .btn:hover { opacity: .85; }
+  .btn.lock   { background: #ef4444; color: #fff; }
+  .btn.unlock { background: #22c55e; color: #fff; }
+  #engine-status {
+    margin-top: 10px; text-align: center; font-size: 13px;
+    padding: 6px; border-radius: 6px; background: #0f172a;
+  }
+
+  /* Alert log */
+  #alert-log {
+    max-height: 180px; overflow-y: auto;
+    font-size: 12px; line-height: 1.8;
+  }
+  #alert-log .entry       { padding: 3px 0; border-bottom: 1px solid #1e293b; }
+  #alert-log .entry.theft { color: #f87171; }
+  #alert-log .entry.geo   { color: #fbbf24; }
+  #alert-log .entry.safe  { color: #86efac; }
+
+  /* Points table */
+  #points-table { width: 100%; font-size: 11px; border-collapse: collapse; margin-top: 4px; }
+  #points-table th { background: #0f172a; color: #64748b; padding: 4px 6px; text-align: left; }
+  #points-table td { padding: 4px 6px; border-bottom: 1px solid #1e293b; }
+  #points-table tr.theft-row { background: #450a0a44; }
+  #points-table tr.geo-row   { background: #451a0344; }
+
+  /* Scenario selector */
+  .filter-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .filter-btn {
+    padding: 4px 12px; border-radius: 9999px; border: 1px solid #334155;
+    background: #0f172a; color: #94a3b8; font-size: 12px; cursor: pointer;
+  }
+  .filter-btn.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+
+  /* Footer */
+  footer {
+    text-align: center; padding: 12px; color: #475569; font-size: 11px;
+    border-top: 1px solid #1e293b;
+  }
+</style>
+</head>
+<body>
+
+<!-- ── Navbar ─────────────────────────────────────────────────── -->
+<header>
+  <span class="logo">🛰️</span>
+  <h1>IoT Vehicle Tracking &amp; Theft Prevention System</h1>
+  <span class="badge" id="live-badge">● LIVE SIMULATION</span>
+</header>
+
+<!-- ── Summary cards ──────────────────────────────────────────── -->
+<div class="cards">
+  <div class="card blue">
+    <div class="num" id="card-total">–</div>
+    <div class="lbl">Total Points</div>
+  </div>
+  <div class="card green">
+    <div class="num" id="card-safe">–</div>
+    <div class="lbl">Safe Events</div>
+  </div>
+  <div class="card yellow">
+    <div class="num" id="card-geo">–</div>
+    <div class="lbl">Geofence Exits</div>
+  </div>
+  <div class="card red">
+    <div class="num" id="card-theft">–</div>
+    <div class="lbl">Theft Alerts</div>
+  </div>
+</div>
+
+<!-- ── Main grid ──────────────────────────────────────────────── -->
+<div class="main-grid">
+
+  <!-- Map -->
+  <div>
+    <div class="filter-row" id="filter-row">
+      <button class="filter-btn active" data-scenario="all">All</button>
+      <button class="filter-btn" data-scenario="normal">Normal</button>
+      <button class="filter-btn" data-scenario="parked">Parked</button>
+      <button class="filter-btn" data-scenario="stolen">Stolen</button>
+      <button class="filter-btn" data-scenario="geofence_exit">Geofence Exit</button>
+    </div>
+    <div id="map"></div>
+  </div>
+
+  <!-- Side panel -->
+  <div class="side-panel">
+
+    <!-- Engine control (simulation) -->
+    <div class="panel-box">
+      <h3>🔑 Engine Control</h3>
+      <div class="btn-row">
+        <button class="btn lock"   onclick="setEngine('LOCK')">🔒 Lock</button>
+        <button class="btn unlock" onclick="setEngine('UNLOCK')">🔓 Unlock</button>
+      </div>
+      <div id="engine-status">Engine: UNLOCKED ✅</div>
+    </div>
+
+    <!-- Alert log -->
+    <div class="panel-box">
+      <h3>🔔 Alert Log</h3>
+      <div id="alert-log"><em style="color:#475569">Run the simulation first…</em></div>
+    </div>
+
+    <!-- Last point info -->
+    <div class="panel-box">
+      <h3>📍 Latest GPS Point</h3>
+      <div id="last-point" style="font-size:12px;line-height:2">
+        <em style="color:#475569">No data loaded yet.</em>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ── Full data table ─────────────────────────────────────────── -->
+<div style="padding:0 24px 24px">
+  <div class="panel-box">
+    <h3>📊 Location History Log</h3>
+    <div style="overflow-x:auto;max-height:260px;overflow-y:auto">
+      <table id="points-table">
+        <thead>
+          <tr>
+            <th>Timestamp</th><th>Scenario</th><th>Lat</th><th>Lon</th>
+            <th>Speed</th><th>Inside</th><th>Alert</th><th>Map</th>
+          </tr>
+        </thead>
+        <tbody id="table-body">
+          <tr><td colspan="8" style="color:#475569;text-align:center">Run python main.py then refresh</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<footer>IoT Vehicle Tracking &amp; Theft Prevention System — Virtual Simulation | No Hardware Required</footer>
+
+<!-- ── JavaScript ─────────────────────────────────────────────── -->
+<script>
+  // ── Initialise Leaflet map (OpenStreetMap — free, no API key) ──
+  const map = L.map('map').setView([28.6139, 77.2090], 14);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors'
+  }).addTo(map);
+
+  // Draw geofence circle
+  const geoCircle = L.circle([28.6139, 77.2090], {
+    radius: 500, color: '#2563eb', fillColor: '#2563eb',
+    fillOpacity: 0.08, dashArray: '6,4'
+  }).addTo(map).bindPopup('🔵 Safe Geofence Zone (500 m radius)');
+
+  // Centre marker
+  L.marker([28.6139, 77.2090]).addTo(map)
+   .bindPopup('📍 Geofence Centre — Connaught Place, New Delhi');
+
+  // ── Marker icon helpers ──────────────────────────────────────
+  const icons = {
+    safe:          L.divIcon({ html:'🟢', className:'', iconSize:[20,20] }),
+    theft:         L.divIcon({ html:'🔴', className:'', iconSize:[20,20] }),
+    geofence_exit: L.divIcon({ html:'🟡', className:'', iconSize:[20,20] }),
+    parked:        L.divIcon({ html:'🔵', className:'', iconSize:[20,20] }),
+  };
+
+  function iconFor(p) {
+    if (p.stolen)  return icons.theft;
+    if (!p.inside) return icons.geofence_exit;
+    if (p.speed < 2) return icons.parked;
+    return icons.safe;
+  }
+
+  // ── Load map_data.json ───────────────────────────────────────
+  let allPoints = [];
+  let markers   = [];
+  let polyline  = null;
+
+  function loadData() {
+    fetch('map_data.json?t=' + Date.now())
+      .then(r => r.json())
+      .then(data => {
+        allPoints = data.points || [];
+        updateSummary(data.summary || {});
+        renderPoints('all');
+        updateAlertLog();
+        updateLastPoint();
+      })
+      .catch(() => {
+        // If file missing, generate demo data so dashboard isn't blank
+        allPoints = generateDemoData();
+        updateSummary({ total: allPoints.length,
+                        thefts: allPoints.filter(p=>p.stolen).length,
+                        geofence_exits: allPoints.filter(p=>!p.inside).length,
+                        safe: allPoints.filter(p=>p.inside&&!p.stolen).length });
+        renderPoints('all');
+        updateAlertLog();
+        updateLastPoint();
+      });
+  }
+
+  function updateSummary(s) {
+    document.getElementById('card-total').textContent  = s.total  ?? '–';
+    document.getElementById('card-safe').textContent   = s.safe   ?? '–';
+    document.getElementById('card-geo').textContent    = s.geofence_exits ?? '–';
+    document.getElementById('card-theft').textContent  = s.thefts ?? '–';
+    if ((s.thefts ?? 0) > 0) {
+      document.getElementById('live-badge').textContent = '🚨 THEFT ALERT';
+      document.getElementById('live-badge').classList.add('alert');
+    }
+  }
+
+  function renderPoints(scenario) {
+    // Remove old markers
+    markers.forEach(m => map.removeLayer(m));
+    markers = [];
+    if (polyline) { map.removeLayer(polyline); polyline = null; }
+
+    const pts = scenario === 'all'
+      ? allPoints
+      : allPoints.filter(p => p.scenario === scenario);
+
+    // Polyline (route)
+    const latlngs = pts.map(p => [p.lat, p.lon]);
+    if (latlngs.length > 1) {
+      polyline = L.polyline(latlngs, { color:'#60a5fa', weight:2, opacity:0.5 }).addTo(map);
+    }
+
+    pts.forEach((p, i) => {
+      const m = L.marker([p.lat, p.lon], { icon: iconFor(p) })
+        .addTo(map)
+        .bindPopup(`
+          <b>${p.timestamp}</b><br>
+          Scenario: ${p.scenario}<br>
+          Speed: ${p.speed} km/h<br>
+          Inside: ${p.inside ? '✅' : '❌'}<br>
+          Alert: ${p.alert}<br>
+          <a href="${p.maps_url}" target="_blank">Open in Google Maps</a>
+        `);
+      markers.push(m);
+    });
+
+    if (latlngs.length) map.fitBounds(latlngs, { padding: [30, 30] });
+
+    // Table
+    const tbody = document.getElementById('table-body');
+    tbody.innerHTML = pts.map(p => `
+      <tr class="${p.stolen ? 'theft-row' : (!p.inside ? 'geo-row' : '')}">
+        <td>${p.timestamp}</td>
+        <td>${p.scenario}</td>
+        <td>${p.lat.toFixed(5)}</td>
+        <td>${p.lon.toFixed(5)}</td>
+        <td>${p.speed} km/h</td>
+        <td>${p.inside ? '✅' : '❌'}</td>
+        <td>${p.alert}</td>
+        <td><a href="${p.maps_url}" target="_blank">🗺️</a></td>
+      </tr>`).join('');
+  }
+
+  function updateAlertLog() {
+    const log  = document.getElementById('alert-log');
+    const alerts = allPoints.filter(p => p.alert !== 'SAFE');
+    if (!alerts.length) { log.innerHTML = '<span style="color:#475569">No alerts detected.</span>'; return; }
+    log.innerHTML = alerts.map(p => {
+      const cls = p.stolen ? 'theft' : 'geo';
+      const icon = p.stolen ? '🚨' : '⚠️';
+      return `<div class="entry ${cls}">${icon} [${p.timestamp}] ${p.alert} — ${p.lat.toFixed(4)},${p.lon.toFixed(4)}</div>`;
+    }).join('');
+  }
+
+  function updateLastPoint() {
+    const last = allPoints[allPoints.length - 1];
+    if (!last) return;
+    document.getElementById('last-point').innerHTML = `
+      <b>Time:</b> ${last.timestamp}<br>
+      <b>Lat:</b> ${last.lat}  <b>Lon:</b> ${last.lon}<br>
+      <b>Speed:</b> ${last.speed} km/h<br>
+      <b>Geofence:</b> ${last.inside ? '✅ Inside' : '❌ Outside'}<br>
+      <b>Status:</b> ${last.alert}<br>
+      <a href="${last.maps_url}" target="_blank">📍 Open in Google Maps</a>
+    `;
+  }
+
+  // ── Filter buttons ───────────────────────────────────────────
+  document.getElementById('filter-row').addEventListener('click', e => {
+    if (!e.target.dataset.scenario) return;
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    e.target.classList.add('active');
+    renderPoints(e.target.dataset.scenario);
+  });
+
+  // ── Engine control (simulation only) ────────────────────────
+  function setEngine(cmd) {
+    const el = document.getElementById('engine-status');
+    if (cmd === 'LOCK') {
+      el.textContent = 'Engine: LOCKED 🔒';
+      el.style.color = '#f87171';
+    } else {
+      el.textContent = 'Engine: UNLOCKED ✅';
+      el.style.color = '#86efac';
+    }
+    // In real deployment: publish to MQTT topic vehicle/control
+    console.log('[MQTT simulation] Published to vehicle/control:', cmd);
+  }
+
+  // ── Demo data (fallback when map_data.json not found) ────────
+  function generateDemoData() {
+    const base = { lat: 28.6139, lon: 77.2090 };
+    const pts  = [];
+    const now  = new Date();
+    for (let i = 0; i < 12; i++) {
+      const stolen = i > 8;
+      const lat    = base.lat + (stolen ? i * 0.005 : Math.random() * 0.004 - 0.002);
+      const lon    = base.lon + (stolen ? i * 0.005 : Math.random() * 0.004 - 0.002);
+      const inside = Math.hypot(lat - base.lat, lon - base.lon) < 0.0045;
+      pts.push({
+        timestamp: new Date(now.getTime() + i * 10000).toISOString().replace('T',' ').slice(0,19),
+        scenario:  stolen ? 'stolen' : 'normal',
+        lat, lon,
+        speed:  stolen ? 70 + Math.random() * 20 : 30 + Math.random() * 20,
+        inside,
+        stolen,
+        alert: stolen ? 'THEFT_DETECTED' : (inside ? 'SAFE' : 'GEOFENCE_EXIT'),
+        maps_url: `https://www.google.com/maps?q=${lat},${lon}`,
+      });
+    }
+    return pts;
+  }
+
+  // ── Init ─────────────────────────────────────────────────────
+  loadData();
+</script>
+</body>
+</html>
