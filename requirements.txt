@@ -1,0 +1,6 @@
+# IoT Vehicle Tracking & Theft Prevention System
+# Python dependencies
+# Install with: pip install -r requirements.txt
+
+fpdf2==2.7.9        # PDF report generation
+# All other modules used (csv, json, math, datetime, os, argparse) are Python built-ins
